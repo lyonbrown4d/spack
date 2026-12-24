@@ -178,8 +178,8 @@ func assertRuntimeStartupMetrics(
 	assertGaugeEqual(t, serverMetrics.StartupPhase.WithLabelValues("ready"), 1, "ready startup phase")
 	assertGaugeEqual(t, serverMetrics.Readiness.WithLabelValues("ready"), 1, "ready readiness")
 	assertGaugeEqual(t, serverMetrics.PreparedSnapshotRoutesCurrent, 2, "prepared routes")
-	assertGaugeEqual(t, serverMetrics.PreparedSnapshotBodyEntriesCurrent, 2, "prepared body entries")
-	assertGaugeEqual(t, serverMetrics.PreparedSnapshotBodyBytesCurrent, float64(wantBytes), "prepared body bytes")
+	assertGaugeEqual(t, serverMetrics.PreparedSnapshotBodyEntriesCurrent, 0, "deprecated prepared body entries")
+	assertGaugeEqual(t, serverMetrics.PreparedSnapshotBodyBytesCurrent, 0, "deprecated prepared body bytes")
 	assertGaugeAtLeastZero(t, serverMetrics.PreparedSnapshotDuration, "prepared snapshot duration")
 }
 

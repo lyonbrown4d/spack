@@ -226,18 +226,32 @@ func (c *Cache) shouldWarm(request cachepolicy.MemoryRequest) bool {
 }
 
 func (c *Cache) readAndCachePath(path string, request cachepolicy.MemoryRequest, attachment any, wait bool) (Entry, bool, error) {
-	body, err := c.readFile(path)
+	return c.readAndCachePathKey(path, path, request, attachment, wait)
+}
+
+func (c *Cache) readAndCachePathKey(
+	cacheKey string,
+	sourcePath string,
+	request cachepolicy.MemoryRequest,
+	attachment any,
+	wait bool,
+) (Entry, bool, error) {
+	body, err := c.readFile(sourcePath)
 	if err != nil {
 		return Entry{}, false, err
 	}
 
 	entry := Entry{Body: body, Attachment: attachment}
-	return entry, c.storeEntry(path, entry, request, wait), nil
+	return entry, c.storeEntry(cacheKey, entry, request, wait), nil
 }
 
 func (c *Cache) storeEntry(path string, entry Entry, request cachepolicy.MemoryRequest, wait bool) bool {
+	cost, ok := entryCost(entry)
+	if !ok || cost >= c.cache.MaxCost() {
+		return false
+	}
+
 	ttl := c.policy.TTL(request)
-	cost := max(int64(len(entry.Body)), 1)
 	var stored bool
 	if ttl > 0 {
 		stored = c.cache.SetWithTTL(path, &entry, cost, ttl)

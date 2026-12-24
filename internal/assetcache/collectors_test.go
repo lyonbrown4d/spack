@@ -13,6 +13,18 @@ import (
 )
 
 func TestCacheCollectorsReportCurrentState(t *testing.T) {
+	cache, payloadBytes := newCollectorTestCache(t)
+	collectors := registerCacheCollectors(t, cache)
+
+	assertGaugeValue(t, collectors[0], 1, "cache entries")
+	assertBudgetGauge(t, collectors[1], payloadBytes, 1024)
+	assertGaugeValue(t, collectors[2], 1024, "maximum budget bytes")
+	assertGaugeValue(t, collectors[3], payloadBytes, "body payload bytes")
+}
+
+func newCollectorTestCache(t *testing.T) (*assetcache.Cache, float64) {
+	t.Helper()
+
 	root := t.TempDir()
 	path := filepath.Join(root, "app.js")
 	body := []byte("console.log('ok');")
@@ -33,21 +45,43 @@ func TestCacheCollectorsReportCurrentState(t *testing.T) {
 	} else if found {
 		t.Fatal("expected first load to fill cache")
 	}
+	t.Cleanup(func() {
+		if err := assetcache.StopForTest(cache); err != nil {
+			t.Errorf("stop cache: %v", err)
+		}
+	})
+	return cache, float64(len(body))
+}
+
+func registerCacheCollectors(t *testing.T, cache *assetcache.Cache) []prometheus.Collector {
+	t.Helper()
 
 	registry := prometheus.NewRegistry()
-	for _, collector := range cache.Collectors() {
+	collectors := cache.Collectors()
+	for _, collector := range collectors {
 		if err := registry.Register(collector); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return collectors
+}
 
-	if got := testutil.ToFloat64(cache.Collectors()[0]); got != 1 {
-		t.Fatalf("expected one cache entry, got %v", got)
+func assertGaugeValue(t *testing.T, collector prometheus.Collector, want float64, label string) {
+	t.Helper()
+
+	if got := testutil.ToFloat64(collector); got != want {
+		t.Fatalf("%s gauge = %v, want %v", label, got, want)
 	}
-	if got := testutil.ToFloat64(cache.Collectors()[1]); got != float64(len(body)) {
-		t.Fatalf("expected current cache bytes %d, got %v", len(body), got)
+}
+
+func assertBudgetGauge(t *testing.T, collector prometheus.Collector, payloadBytes, maxBytes float64) {
+	t.Helper()
+
+	got := testutil.ToFloat64(collector)
+	if got <= payloadBytes {
+		t.Fatalf("budget cost = %v, want above payload bytes %v", got, payloadBytes)
 	}
-	if got := testutil.ToFloat64(cache.Collectors()[2]); got != 1024 {
-		t.Fatalf("expected max cache bytes 1024, got %v", got)
+	if got > maxBytes {
+		t.Fatalf("budget cost = %v, want at most %v", got, maxBytes)
 	}
 }

@@ -10,6 +10,9 @@ func (c *IndexedCatalog) FindAsset(assetPath string) (*Asset, bool) {
 	return cloneAsset(asset), ok
 }
 
+// FindAssetView returns a read-only pointer borrowed from catalog storage.
+// The pointer must not be modified or retained for use by another goroutine.
+// Use FindAsset when the caller needs an owned, mutable value.
 func (c *IndexedCatalog) FindAssetView(assetPath string) (*Asset, bool) {
 	asset, ok, err := c.FindAssetViewResult(assetPath)
 	if err != nil {
@@ -23,6 +26,8 @@ func (c *IndexedCatalog) FindAssetResult(assetPath string) (*Asset, bool, error)
 	return cloneAsset(asset), ok, err
 }
 
+// FindAssetViewResult is the error-returning form of FindAssetView.
+// Its returned pointer follows the same read-only, current-goroutine borrowing rules.
 func (c *IndexedCatalog) FindAssetViewResult(assetPath string) (*Asset, bool, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -42,6 +47,9 @@ func (c *IndexedCatalog) FindEncodingVariant(assetPath, encoding string) (*Varia
 	return cloneVariant(variant), ok
 }
 
+// FindEncodingVariantView returns a read-only pointer borrowed from catalog storage.
+// The pointer must not be modified or retained for use by another goroutine.
+// Use FindEncodingVariant when the caller needs an owned, mutable value.
 func (c *IndexedCatalog) FindEncodingVariantView(assetPath, encoding string) (*Variant, bool) {
 	variant, ok, err := c.FindEncodingVariantViewResult(assetPath, encoding)
 	if err != nil {
@@ -55,6 +63,8 @@ func (c *IndexedCatalog) FindEncodingVariantResult(assetPath, encoding string) (
 	return cloneVariant(variant), ok, err
 }
 
+// FindEncodingVariantViewResult is the error-returning form of FindEncodingVariantView.
+// Its returned pointer follows the same read-only, current-goroutine borrowing rules.
 func (c *IndexedCatalog) FindEncodingVariantViewResult(assetPath, encoding string) (*Variant, bool, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -74,6 +84,9 @@ func (c *IndexedCatalog) FindImageVariant(assetPath, format string, width int) (
 	return cloneVariant(variant), ok
 }
 
+// FindImageVariantView returns a read-only pointer borrowed from catalog storage.
+// The pointer must not be modified or retained for use by another goroutine.
+// Use FindImageVariant when the caller needs an owned, mutable value.
 func (c *IndexedCatalog) FindImageVariantView(assetPath, format string, width int) (*Variant, bool) {
 	variant, ok, err := c.FindImageVariantViewResult(assetPath, format, width)
 	if err != nil {
@@ -87,6 +100,8 @@ func (c *IndexedCatalog) FindImageVariantResult(assetPath, format string, width 
 	return cloneVariant(variant), ok, err
 }
 
+// FindImageVariantViewResult is the error-returning form of FindImageVariantView.
+// Its returned pointer follows the same read-only, current-goroutine borrowing rules.
 func (c *IndexedCatalog) FindImageVariantViewResult(assetPath, format string, width int) (*Variant, bool, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -102,6 +117,9 @@ func (c *IndexedCatalog) ListVariants(assetPath string) *cxlist.List[*Variant] {
 	return cloneVariants(c.ListVariantsView(assetPath))
 }
 
+// ListVariantsView returns a list whose elements are read-only pointers borrowed
+// from catalog storage. Elements must not be modified or retained for use by
+// another goroutine. Use ListVariants for owned, mutable values.
 func (c *IndexedCatalog) ListVariantsView(assetPath string) *cxlist.List[*Variant] {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -117,6 +135,9 @@ func (c *IndexedCatalog) ListImageVariants(assetPath, format string) *cxlist.Lis
 	return cloneVariants(variants)
 }
 
+// ListImageVariantsView returns a list whose elements are read-only pointers
+// borrowed from catalog storage. Elements must not be modified or retained for
+// use by another goroutine. Use ListImageVariants for owned, mutable values.
 func (c *IndexedCatalog) ListImageVariantsView(assetPath, format string) *cxlist.List[*Variant] {
 	variants, err := c.ListImageVariantsViewResult(assetPath, format)
 	if err != nil {
@@ -125,6 +146,8 @@ func (c *IndexedCatalog) ListImageVariantsView(assetPath, format string) *cxlist
 	return variants
 }
 
+// ListImageVariantsViewResult is the error-returning form of ListImageVariantsView.
+// Its elements follow the same read-only, current-goroutine borrowing rules.
 func (c *IndexedCatalog) ListImageVariantsViewResult(assetPath, format string) (*cxlist.List[*Variant], error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

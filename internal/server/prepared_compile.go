@@ -5,7 +5,9 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"strconv"
 	"strings"
+	"sync/atomic"
 
 	cxlist "github.com/arcgolabs/collectionx/list"
 	"github.com/lyonbrown4d/spack/internal/cachepolicy"
@@ -17,14 +19,15 @@ import (
 	"github.com/samber/oops"
 )
 
+var preparedCacheGeneration atomic.Uint64
+
 type preparedCompiler struct {
-	cfg           *config.Config
-	policy        cachepolicy.ResponsePolicy
-	memoryPolicy  cachepolicy.MemoryPolicy
-	resourceHints *resourceHintService
-	logger        *slog.Logger
-	fileSources   *serverFileSources
-	bodyBudget    *preparedBodyBudget
+	cfg             *config.Config
+	policy          cachepolicy.ResponsePolicy
+	resourceHints   *resourceHintService
+	logger          *slog.Logger
+	fileSources     *serverFileSources
+	cacheGeneration string
 }
 
 func newPreparedCompiler(
@@ -34,13 +37,12 @@ func newPreparedCompiler(
 	fileSources *serverFileSources,
 ) preparedCompiler {
 	return preparedCompiler{
-		cfg:           cfg,
-		policy:        cachepolicy.NewResponsePolicyFromConfig(cfg),
-		memoryPolicy:  cachepolicy.NewMemoryPolicy(cfg),
-		resourceHints: resourceHints,
-		logger:        logger,
-		fileSources:   fileSources,
-		bodyBudget:    newPreparedBodyBudget(cfg),
+		cfg:             cfg,
+		policy:          cachepolicy.NewResponsePolicyFromConfig(cfg),
+		resourceHints:   resourceHints,
+		logger:          logger,
+		fileSources:     fileSources,
+		cacheGeneration: strconv.FormatUint(preparedCacheGeneration.Add(1), 36),
 	}
 }
 
@@ -57,11 +59,8 @@ func (c preparedCompiler) Compile(ctx context.Context, cat catalog.Catalog) (*pr
 				snapshot.routes.Set(alias, route)
 			}
 		}
-		bodyEntries, bodyBytes := routePreparedBodyStats(route)
 		snapshot.assets++
 		snapshot.variants += routeVariantCount(route)
-		snapshot.bodyEntries += bodyEntries
-		snapshot.bodyBytes += bodyBytes
 		return true
 	})
 	return snapshot, nil
@@ -141,6 +140,7 @@ func (c preparedCompiler) compileResponse(result resolver.Result, explicitFormat
 		result:             result,
 		headerPlan:         newPreparedHeaderPlan(headerPlan),
 		explicitHeaderPlan: newPreparedHeaderPlan(explicitHeaderPlan),
+		bodyCacheKey:       preparedBodyCacheKey(&result, c.cacheGeneration),
 		sendFile:           c.compilePreparedSendFile(result.FilePath),
 	}
 	if response.result.Variant != nil {
@@ -148,7 +148,6 @@ func (c preparedCompiler) compileResponse(result resolver.Result, explicitFormat
 	}
 	response.resourceHints = c.compileResourceHints(&result)
 	response.resourceHintHeader = resourceHintHeader(response.resourceHints)
-	response.body, response.bodyPrepared = c.compileBody(&result)
 	return response
 }
 
@@ -179,32 +178,6 @@ func (c preparedCompiler) compileResourceHints(result *resolver.Result) *cxlist.
 	return c.resourceHints.Links(result)
 }
 
-func (c preparedCompiler) compileBody(result *resolver.Result) ([]byte, bool) {
-	request := buildMemoryCacheRequest(result, resolver.Request{})
-	if c.memoryPolicy == nil || !c.memoryPolicy.ShouldServe(request) {
-		return nil, false
-	}
-	reserved, ok := c.bodyBudget.Reserve(request.Size)
-	if !ok {
-		return nil, false
-	}
-	body, err := readServerAssetFile(result.FilePath, c.fileSources)
-	if err != nil {
-		c.bodyBudget.Release(reserved)
-		if c.logger != nil {
-			c.logger.Debug("Compile prepared response body failed",
-				slog.String("path", result.FilePath),
-				slog.Any("error", err),
-			)
-		}
-		return nil, false
-	}
-	if !c.bodyBudget.Adjust(reserved, int64(len(body))) {
-		return nil, false
-	}
-	return body, true
-}
-
 func isPreparedVariantUsable(variant *catalog.Variant, assetSourceHash string) bool {
 	if variant == nil || strings.TrimSpace(variant.ArtifactPath) == "" {
 		return false
@@ -222,45 +195,23 @@ func variantImageFormat(response *preparedResponse) string {
 	return media.ImageFormat(response.result.MediaType)
 }
 
-func routePreparedBodyStats(route *preparedRoute) (int, int64) {
-	if route == nil {
-		return 0, 0
-	}
-	entries := 0
-	bytes := int64(0)
-	add := func(response *preparedResponse) {
-		if response != nil && response.bodyPrepared {
-			entries++
-			bytes += int64(len(response.body))
-		}
-	}
-	add(route.identity)
-	route.encodings.Range(func(_ string, response *preparedResponse) bool {
-		add(response)
-		return true
-	})
-	route.images.Range(func(_ string, responses *cxlist.List[*preparedResponse]) bool {
-		responses.Range(func(_ int, response *preparedResponse) bool {
-			add(response)
-			return true
-		})
-		return true
-	})
-	return entries, bytes
-}
-
 func routeVariantCount(route *preparedRoute) int {
 	if route == nil {
 		return 0
 	}
-	count := route.encodings.Len()
+	count := 0
+	if route.encodings != nil {
+		count = route.encodings.Len()
+	}
+	if route.images == nil {
+		return count
+	}
 	route.images.Range(func(_ string, responses *cxlist.List[*preparedResponse]) bool {
 		count += responses.Len()
 		return true
 	})
 	return count
 }
-
 func comparePreparedImageResponses(left, right *preparedResponse) int {
 	leftVariant := left.variant()
 	rightVariant := right.variant()

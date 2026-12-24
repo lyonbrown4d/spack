@@ -13,12 +13,10 @@ import (
 )
 
 type preparedSnapshot struct {
-	routes      *cxmapping.Map[string, *preparedRoute]
-	builtAt     time.Time
-	assets      int
-	variants    int
-	bodyEntries int
-	bodyBytes   int64
+	routes   *cxmapping.Map[string, *preparedRoute]
+	builtAt  time.Time
+	assets   int
+	variants int
 }
 
 type preparedRoute struct {
@@ -46,8 +44,7 @@ type preparedResponse struct {
 	explicitHeaderPlan preparedHeaderPlan
 	resourceHints      *cxlist.List[string]
 	resourceHintHeader string
-	body               []byte
-	bodyPrepared       bool
+	bodyCacheKey       string
 	servedResult       *resolver.Result
 	sendFile           *preparedSendFile
 }
@@ -66,12 +63,8 @@ func newPreparedSnapshot(capacity int) *preparedSnapshot {
 
 func newPreparedRoute(path string, identity *preparedResponse) *preparedRoute {
 	return &preparedRoute{
-		path:        path,
-		identity:    identity,
-		encodings:   cxmapping.NewMap[string, *preparedResponse](),
-		images:      cxmapping.NewMap[string, *cxlist.List[*preparedResponse]](),
-		imagePicks:  cxmapping.NewMap[string, *preparedImagePicker](),
-		imageWidths: cxmapping.NewTable[string, int, *preparedResponse](),
+		path:     path,
+		identity: identity,
 	}
 }
 
@@ -81,12 +74,21 @@ func (r *preparedRoute) addVariant(response *preparedResponse) {
 	}
 	variant := response.result.Variant
 	if variant.Encoding != "" {
+		if r.encodings == nil {
+			r.encodings = cxmapping.NewMap[string, *preparedResponse]()
+		}
 		r.encodings.Set(variant.Encoding, response)
 		return
 	}
 	format := variantImageFormat(response)
 	if format == "" {
 		return
+	}
+	if r.images == nil {
+		r.images = cxmapping.NewMap[string, *cxlist.List[*preparedResponse]]()
+	}
+	if r.imageWidths == nil {
+		r.imageWidths = cxmapping.NewTable[string, int, *preparedResponse]()
 	}
 	responses, _ := r.images.GetOrCompute(format, func() *cxlist.List[*preparedResponse] {
 		return cxlist.NewList[*preparedResponse]()
@@ -96,12 +98,15 @@ func (r *preparedRoute) addVariant(response *preparedResponse) {
 }
 
 func (r *preparedRoute) finalize() {
-	if r == nil {
+	if r == nil || r.images == nil {
 		return
 	}
 	r.images.Range(func(format string, responses *cxlist.List[*preparedResponse]) bool {
 		responses.Sort(comparePreparedImageResponses)
 		if picker := newPreparedImagePicker(responses); picker != nil {
+			if r.imagePicks == nil {
+				r.imagePicks = cxmapping.NewMap[string, *preparedImagePicker]()
+			}
 			r.imagePicks.Set(format, picker)
 		}
 		return true
@@ -166,4 +171,14 @@ func (r *preparedResponse) filePath() string {
 		return ""
 	}
 	return r.result.FilePath
+}
+
+func (r *preparedResponse) bodyCacheIdentity() string {
+	if r == nil {
+		return ""
+	}
+	if r.bodyCacheKey != "" {
+		return r.bodyCacheKey
+	}
+	return preparedBodyCacheKey(&r.result, "manual")
 }

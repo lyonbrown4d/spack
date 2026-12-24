@@ -9,6 +9,7 @@ import (
 	"github.com/arcgolabs/eventx"
 	"github.com/arcgolabs/observabilityx"
 	"github.com/lyonbrown4d/spack/internal/asyncx"
+	"github.com/lyonbrown4d/spack/internal/cachepolicy"
 	"github.com/lyonbrown4d/spack/internal/config"
 	"github.com/lyonbrown4d/spack/internal/source"
 )
@@ -119,4 +120,27 @@ func FileSourceForTest(cache *Cache) (*source.LocalFS, bool) {
 		return nil, false
 	}
 	return cache.files, cache.filesOwned
+}
+
+// EntryCostForTest exposes deterministic entry cost calculation to external tests.
+func EntryCostForTest(entry Entry) (int64, bool) {
+	return entryCost(entry)
+}
+
+// StoreEntryForTest exposes synchronous admission to external tests.
+func StoreEntryForTest(cache *Cache, key string, entry Entry) bool {
+	if cache == nil || !cache.Enabled() {
+		return false
+	}
+	return cache.storeEntry(key, entry, cachepolicy.MemoryRequest{
+		Path:    key,
+		UseCase: cachepolicy.MemoryUseCaseDirect,
+	}, true)
+}
+
+// WaitForTest waits for pending Ristretto writes in external tests.
+func WaitForTest(cache *Cache) {
+	if cache != nil {
+		cache.wait()
+	}
 }

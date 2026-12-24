@@ -22,6 +22,13 @@ func CloneMetadata(metadata *cxmapping.Map[string, string]) *cxmapping.Map[strin
 	return metadata.Clone()
 }
 
+func cloneStoredMetadata(metadata *cxmapping.Map[string, string]) *cxmapping.Map[string, string] {
+	if metadata == nil || metadata.Len() == 0 {
+		return nil
+	}
+	return metadata.Clone()
+}
+
 func MetadataModTime(metadata *cxmapping.Map[string, string]) mo.Option[time.Time] {
 	if metadata == nil {
 		return mo.None[time.Time]()
@@ -71,6 +78,9 @@ func MetadataWithModTime(metadata *cxmapping.Map[string, string], modTime time.T
 	if modTime.IsZero() {
 		return cloned
 	}
+	if cloned == nil {
+		cloned = cxmapping.NewMap[string, string]()
+	}
 
 	setMetadataModTime(cloned, modTime)
 	return cloned
@@ -90,7 +100,20 @@ func FileModTime(path string) mo.Option[time.Time] {
 }
 
 func EnsureMetadataModTime(metadata *cxmapping.Map[string, string], path string) *cxmapping.Map[string, string] {
-	cloned := CloneMetadata(metadata)
+	return ensureMetadataModTime(CloneMetadata(metadata), path)
+}
+
+func ensureStoredMetadataModTime(
+	metadata *cxmapping.Map[string, string],
+	path string,
+) *cxmapping.Map[string, string] {
+	return ensureMetadataModTime(cloneStoredMetadata(metadata), path)
+}
+
+func ensureMetadataModTime(
+	cloned *cxmapping.Map[string, string],
+	path string,
+) *cxmapping.Map[string, string] {
 	if modTime, ok := MetadataModTime(cloned).Get(); ok {
 		if !MetadataLastModifiedHTTP(cloned).IsPresent() {
 			cloned.Set(MetadataLastModifiedHTTPKey, modTime.UTC().Format(http.TimeFormat))
@@ -99,6 +122,9 @@ func EnsureMetadataModTime(metadata *cxmapping.Map[string, string], path string)
 	}
 
 	if modTime, ok := FileModTime(path).Get(); ok {
+		if cloned == nil {
+			cloned = cxmapping.NewMap[string, string]()
+		}
 		setMetadataModTime(cloned, modTime)
 	}
 

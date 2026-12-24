@@ -51,17 +51,20 @@ func (r *assetDeliveryRuntime) sendPreparedBundleAssetFile(
 	request resolver.Request,
 	response *preparedResponse,
 	headerPlan preparedHeaderPlan,
-) (string, error) {
+) preparedDeliveryOutcome {
 	body, err := readServerAssetFile(response.filePath(), r.fileSources)
 	if err != nil {
-		if handled, retryErr := r.retryPreparedArtifactMiss(c, request, response); handled || retryErr != nil {
-			return "", retryErr
+		if outcome := r.retryPreparedArtifactMiss(c, request, response); outcome.handled {
+			return outcome
 		}
-		return "", oops.Wrapf(err, "send prepared bundle asset file")
+		return preparedDeliveryOutcome{
+			handled: true,
+			err:     oops.Wrapf(err, "send prepared bundle asset file"),
+		}
 	}
-	return sendBundleBody(c, request, body, headerPlan)
+	delivery, sendErr := sendBundleBody(c, request, body, headerPlan)
+	return preparedDeliveryOutcome{delivery: delivery, handled: true, err: sendErr}
 }
-
 func sendBundleBody(
 	c fiber.Ctx,
 	request resolver.Request,

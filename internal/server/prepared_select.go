@@ -92,7 +92,7 @@ func (r *preparedRoute) selectResponse(request preparedRequest, fallbackUsed boo
 }
 
 func (r *preparedRoute) selectImageResponse(request preparedRequest) *preparedResponse {
-	if r.images.IsEmpty() {
+	if r.images == nil || r.images.IsEmpty() {
 		return nil
 	}
 
@@ -126,23 +126,35 @@ func (r *preparedRoute) pickImageFormat(format string, width int) *preparedRespo
 	if !ok || responses.IsEmpty() {
 		return nil
 	}
-	if width <= 0 {
-		if response, ok := r.imageWidths.GetOption(format, 0).Get(); ok {
-			return response
-		}
-		return pickZeroWidthImageResponse(responses)
-	}
-	if response, ok := r.imageWidths.GetOption(format, width).Get(); ok {
+	if response := r.exactImageResponse(format, width); response != nil {
 		return response
 	}
-	if picker, ok := r.imagePicks.GetOption(format).Get(); ok {
-		return picker.closest(width)
+	if width <= 0 {
+		return pickZeroWidthImageResponse(responses)
 	}
-	return nil
+	return r.closestImageResponse(format, width)
 }
 
+func (r *preparedRoute) exactImageResponse(format string, width int) *preparedResponse {
+	if r.imageWidths == nil {
+		return nil
+	}
+	response, _ := r.imageWidths.GetOption(format, width).Get()
+	return response
+}
+
+func (r *preparedRoute) closestImageResponse(format string, width int) *preparedResponse {
+	if r.imagePicks == nil {
+		return nil
+	}
+	picker, ok := r.imagePicks.GetOption(format).Get()
+	if !ok {
+		return nil
+	}
+	return picker.closest(width)
+}
 func (r *preparedRoute) selectEncodingResponse(request preparedRequest) *preparedResponse {
-	if request.RangeRequested || r.encodings.IsEmpty() {
+	if request.RangeRequested || r.encodings == nil || r.encodings.IsEmpty() {
 		return nil
 	}
 

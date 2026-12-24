@@ -56,8 +56,8 @@ func TestPreparedServiceResolvesEncodingVariantWithoutResolver(t *testing.T) {
 	if selection.Encoding != "br" {
 		t.Fatalf("expected br variant, got %q", selection.Encoding)
 	}
-	if selection.BodyLen != 2 {
-		t.Fatalf("expected prepared variant body, got %d bytes", selection.BodyLen)
+	if selection.BodyLen != 0 {
+		t.Fatalf("expected prepared snapshot not to retain variant body, got %d bytes", selection.BodyLen)
 	}
 }
 

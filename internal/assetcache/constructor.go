@@ -62,10 +62,13 @@ func newCache(
 	}
 
 	bodyCache, err := ristretto.NewCache(&ristretto.Config[string, *Entry]{
-		NumCounters:        cacheCfg.NumCounters(),
-		MaxCost:            cacheCfg.MaxCost(),
-		BufferItems:        64,
-		IgnoreInternalCost: true,
+		NumCounters: cacheCfg.NumCounters(),
+		MaxCost:     cacheCfg.MaxCost(),
+		BufferItems: 64,
+		// Combine the explicit entry estimate with Ristretto's per-item cost.
+		// This budget does not represent total cache RSS: TinyLFU counters,
+		// maps, buffers, channels, and allocator overhead remain outside it.
+		IgnoreInternalCost: false,
 		OnEvict:            cache.onEviction,
 	})
 	if err != nil {

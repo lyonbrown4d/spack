@@ -36,7 +36,7 @@ func (c *IndexedCatalog) UpsertVariant(variant *Variant) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if _, ok := c.assetsByPath.Get(record.AssetPath); !ok {
+	if _, ok := c.assetsByPath.Get(record.indexState().AssetPath); !ok {
 		return ErrAssetNotFound
 	}
 
@@ -100,7 +100,7 @@ func buildVariantRecords(
 			buildErr = err
 			return false
 		}
-		if _, ok := assets.Get(record.AssetPath); !ok {
+		if _, ok := assets.Get(record.indexState().AssetPath); !ok {
 			buildErr = ErrAssetNotFound
 			return false
 		}

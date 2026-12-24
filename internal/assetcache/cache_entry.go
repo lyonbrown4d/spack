@@ -39,7 +39,7 @@ func (c *Cache) GetCachedEntry(path string) (Entry, bool) {
 }
 
 func (c *Cache) GetEntryWithRequest(path string, request cachepolicy.MemoryRequest) (Entry, bool, error) {
-	return c.getEntryWithRequest(path, request, entryLoadOptions{wait: true})
+	return c.getEntryWithRequest(path, path, request, entryLoadOptions{wait: true})
 }
 
 func (c *Cache) GetEntryForServe(
@@ -48,37 +48,60 @@ func (c *Cache) GetEntryForServe(
 	attachment any,
 	attachmentMatches func(any) bool,
 ) (Entry, bool, error) {
-	return c.getEntryWithRequest(path, request, entryLoadOptions{
+	return c.GetEntryForServeKey(path, path, request, attachment, attachmentMatches)
+}
+
+// GetEntryForServeKey separates the versioned cache identity from the real
+// source path. Cache lookup, singleflight, and admission use cacheKey; file I/O
+// always uses sourcePath.
+func (c *Cache) GetEntryForServeKey(
+	cacheKey string,
+	sourcePath string,
+	request cachepolicy.MemoryRequest,
+	attachment any,
+	attachmentMatches func(any) bool,
+) (Entry, bool, error) {
+	return c.getEntryWithRequest(cacheKey, sourcePath, request, entryLoadOptions{
 		attachment:        attachment,
 		attachmentMatches: attachmentMatches,
 	})
 }
 
-func (c *Cache) getEntryWithRequest(path string, request cachepolicy.MemoryRequest, options entryLoadOptions) (Entry, bool, error) {
+func (c *Cache) getEntryWithRequest(
+	cacheKey string,
+	sourcePath string,
+	request cachepolicy.MemoryRequest,
+	options entryLoadOptions,
+) (Entry, bool, error) {
 	if !c.Enabled() {
 		return Entry{}, false, oops.In("assetcache").Owner("entry").Wrap(errors.New("memory cache is disabled"))
 	}
 
-	if entry, found := c.cache.Get(path); found && entry != nil {
+	if entry, found := c.cache.Get(cacheKey); found && entry != nil {
 		c.addCounter(c.metrics.hits, 1)
-		return c.ensureAttachment(path, request, *entry, options), true, nil
+		return c.ensureAttachment(cacheKey, request, *entry, options), true, nil
 	}
 	c.addCounter(c.metrics.misses, 1)
 
-	result, err := c.loadEntry(path, request, options)
+	result, err := c.loadEntry(cacheKey, sourcePath, request, options)
 	if err != nil {
 		return Entry{}, false, err
 	}
-	entry := c.ensureAttachment(path, request, result.entry, options)
+	entry := c.ensureAttachment(cacheKey, request, result.entry, options)
 	return entry, result.found, nil
 }
 
-func (c *Cache) ensureAttachment(path string, request cachepolicy.MemoryRequest, entry Entry, options entryLoadOptions) Entry {
+func (c *Cache) ensureAttachment(
+	cacheKey string,
+	request cachepolicy.MemoryRequest,
+	entry Entry,
+	options entryLoadOptions,
+) Entry {
 	if options.attachment == nil || attachmentMatches(entry.Attachment, options) {
 		return entry
 	}
 	entry.Attachment = options.attachment
-	c.storeEntry(path, entry, request, false)
+	c.storeEntry(cacheKey, entry, request, false)
 	return entry
 }
 
@@ -101,9 +124,14 @@ func (c *Cache) Attach(path string, request cachepolicy.MemoryRequest, attachmen
 	return c.storeEntry(path, Entry{Body: entry.Body, Attachment: attachment}, request, true)
 }
 
-func (c *Cache) loadEntry(path string, request cachepolicy.MemoryRequest, options entryLoadOptions) (cacheLoadResult, error) {
-	value, err, _ := c.loader.Do(path, func() (any, error) {
-		return c.loadEntryOnce(path, request, options)
+func (c *Cache) loadEntry(
+	cacheKey string,
+	sourcePath string,
+	request cachepolicy.MemoryRequest,
+	options entryLoadOptions,
+) (cacheLoadResult, error) {
+	value, err, _ := c.loader.Do(cacheKey, func() (any, error) {
+		return c.loadEntryOnce(cacheKey, sourcePath, request, options)
 	})
 	if err != nil {
 		return cacheLoadResult{}, oops.Wrapf(err, "load cache entry")
@@ -116,17 +144,24 @@ func (c *Cache) loadEntry(path string, request cachepolicy.MemoryRequest, option
 	return result, nil
 }
 
-func (c *Cache) loadEntryOnce(path string, request cachepolicy.MemoryRequest, options entryLoadOptions) (cacheLoadResult, error) {
-	if entry, found := c.cache.Get(path); found && entry != nil {
+func (c *Cache) loadEntryOnce(
+	cacheKey string,
+	sourcePath string,
+	request cachepolicy.MemoryRequest,
+	options entryLoadOptions,
+) (cacheLoadResult, error) {
+	if entry, found := c.cache.Get(cacheKey); found && entry != nil {
 		return cacheLoadResult{entry: *entry, found: true}, nil
 	}
 
-	entry, cached, err := c.readAndCachePath(path, request, options.attachment, options.wait)
+	entry, accepted, err := c.readAndCachePathKey(cacheKey, sourcePath, request, options.attachment, options.wait)
 	if err != nil {
 		c.addCounter(c.metrics.loadErrors, 1)
 		return cacheLoadResult{}, err
 	}
-	if cached {
+	// Without wait, Set only confirms that Ristretto accepted the write for
+	// asynchronous admission; the policy may still reject it later.
+	if accepted {
 		c.addCounter(c.metrics.fills, 1)
 		c.addCounter(c.metrics.fillBytes, int64(len(entry.Body)))
 	}

@@ -239,9 +239,6 @@ func ResolvePreparedCleanedForTest(
 		FilePath:     response.filePath(),
 		FallbackUsed: selection.fallbackUsed,
 	}
-	if response.bodyPrepared {
-		out.BodyLen = len(response.body)
-	}
 	if variant := response.variant(); variant != nil {
 		out.Encoding = variant.Encoding
 	}

@@ -35,25 +35,74 @@ func (r *assetDeliveryRuntime) sendPreparedAsset(
 	headerPlan := lo.Ternary(selection.explicitFormat, response.explicitHeaderPlan, response.headerPlan)
 
 	headerPlan.ApplyForRange(c, request.RangeRequested)
-	if handled := handleConditionalAssetRequest(c, request); handled {
+	if shouldSendNotModified(c, request) {
+		c.Status(fiber.StatusNotModified)
 		return "", nil, nil
 	}
 	r.applyPreparedResourceHints(c, request, response)
-
-	if response.bodyPrepared && !request.RangeRequested {
-		if err := c.Send(response.body); err != nil {
-			return "", nil, oops.Wrapf(err, "send prepared asset body")
-		}
-		return deliveryPreparedMemory, preparedServedVariantResult(selection), nil
+	if c.Method() == fiber.MethodHead {
+		c.Status(fiber.StatusOK)
+		return "", nil, nil
 	}
 
-	delivery, err := r.sendPreparedAssetFile(c, request, selection, headerPlan)
+	if outcome := r.sendPreparedCachedAsset(c, request, response); outcome.handled {
+		return outcome.values(preparedServedVariantResult(selection))
+	}
+	outcome := r.sendPreparedAssetFile(c, request, selection, headerPlan)
+	return outcome.values(preparedServedVariantResult(selection))
+}
+func (r *assetDeliveryRuntime) sendPreparedCachedAsset(
+	c fiber.Ctx,
+	request resolver.Request,
+	response *preparedResponse,
+) preparedDeliveryOutcome {
+	if response == nil || r.bodyCache == nil || request.RangeRequested || c.Method() == fiber.MethodHead {
+		return preparedDeliveryOutcome{}
+	}
+	cacheRequest := buildMemoryCacheRequest(&response.result, request)
+	if !r.bodyCache.ShouldServeRequest(cacheRequest) {
+		return preparedDeliveryOutcome{}
+	}
+
+	entry, found, err := r.bodyCache.GetEntryForServeKey(
+		response.bodyCacheIdentity(),
+		response.filePath(),
+		cacheRequest,
+		nil,
+		nil,
+	)
 	if err != nil {
-		return "", nil, err
+		return r.handlePreparedCacheReadError(c, request, response, err)
 	}
-	return delivery, preparedServedVariantResult(selection), nil
+
+	delivery, sendErr := sendCachedResolvedAssetEntry(c, entry, found)
+	return preparedDeliveryOutcome{
+		delivery: delivery,
+		handled:  true,
+		err:      sendErr,
+	}
 }
 
+func (r *assetDeliveryRuntime) handlePreparedCacheReadError(
+	c fiber.Ctx,
+	request resolver.Request,
+	response *preparedResponse,
+	cacheErr error,
+) preparedDeliveryOutcome {
+	if isMissingServerAsset(cacheErr) {
+		if outcome := r.retryPreparedArtifactMiss(c, request, response); outcome.handled {
+			return outcome
+		}
+	}
+	if r.logger != nil {
+		r.logger.Debug(
+			"Prepared memory cache read failed; falling back to guarded file delivery",
+			slog.String("path", response.filePath()),
+			slog.Any("error", cacheErr),
+		)
+	}
+	return preparedDeliveryOutcome{}
+}
 func preparedServedVariantResult(selection preparedSelection) *resolver.Result {
 	if selection.response == nil {
 		return nil
@@ -66,48 +115,53 @@ func (r *assetDeliveryRuntime) sendPreparedAssetFile(
 	request resolver.Request,
 	selection preparedSelection,
 	headerPlan preparedHeaderPlan,
-) (string, error) {
+) preparedDeliveryOutcome {
 	response := selection.response
 	if spackbundle.IsReference(response.filePath()) {
 		return r.sendPreparedBundleAssetFile(c, request, response, headerPlan)
 	}
 	return r.sendPreparedLocalAssetFile(c, request, response, headerPlan)
 }
-
 func (r *assetDeliveryRuntime) sendPreparedLocalAssetFile(
 	c fiber.Ctx,
 	request resolver.Request,
 	response *preparedResponse,
 	headerPlan preparedHeaderPlan,
-) (string, error) {
+) preparedDeliveryOutcome {
 	if !request.RangeRequested && response.sendFile != nil {
 		return r.sendPreparedTrustedAssetStream(c, request, response)
 	}
 	if r.fileSources == nil {
-		return "", oops.Errorf("local file source is required for %s", response.filePath())
+		return preparedDeliveryOutcome{
+			handled: true,
+			err:     oops.Errorf("local file source is required for %s", response.filePath()),
+		}
 	}
 	file, info, err := r.fileSources.OpenFile(response.filePath())
 	if err != nil {
-		if handled, retryErr := r.retryPreparedArtifactMiss(c, request, response); handled || retryErr != nil {
-			return "", retryErr
+		if outcome := r.retryPreparedArtifactMiss(c, request, response); outcome.handled {
+			return outcome
 		}
-		return "", oops.Wrapf(err, "open prepared asset file")
+		return preparedDeliveryOutcome{
+			handled: true,
+			err:     oops.Wrapf(err, "open prepared asset file"),
+		}
 	}
 	if request.RangeRequested {
-		return sendPreparedLocalRange(c, file, info.Size(), headerPlan)
+		delivery, rangeErr := sendPreparedLocalRange(c, file, info.Size(), headerPlan)
+		return preparedDeliveryOutcome{delivery: delivery, handled: true, err: rangeErr}
 	}
 	headerPlan.ApplySendFileOverrides(c, false)
-	if err := sendServerStream(c, file, info.Size(), "send prepared asset file"); err != nil {
-		return "", err
+	if sendErr := sendServerStream(c, file, info.Size(), "send prepared asset file"); sendErr != nil {
+		return preparedDeliveryOutcome{handled: true, err: sendErr}
 	}
-	return deliveryPreparedFile, nil
+	return preparedDeliveryOutcome{delivery: deliveryPreparedFile, handled: true}
 }
-
 func (r *assetDeliveryRuntime) sendPreparedTrustedAssetStream(
 	c fiber.Ctx,
 	request resolver.Request,
 	response *preparedResponse,
-) (string, error) {
+) preparedDeliveryOutcome {
 	file, err := response.sendFile.root.Open(response.sendFile.path)
 	if err != nil {
 		return r.handlePreparedTrustedFileError(c, request, response, err, "open")
@@ -118,10 +172,10 @@ func (r *assetDeliveryRuntime) sendPreparedTrustedAssetStream(
 		discardServerStream(file)
 		return r.handlePreparedTrustedFileError(c, request, response, err, "stat")
 	}
-	if err := sendServerStream(c, file, info.Size(), "send prepared trusted asset body"); err != nil {
-		return "", err
+	if sendErr := sendServerStream(c, file, info.Size(), "send prepared trusted asset body"); sendErr != nil {
+		return preparedDeliveryOutcome{handled: true, err: sendErr}
 	}
-	return deliveryPreparedFile, nil
+	return preparedDeliveryOutcome{delivery: deliveryPreparedFile, handled: true}
 }
 
 func (r *assetDeliveryRuntime) handlePreparedTrustedFileError(
@@ -130,13 +184,16 @@ func (r *assetDeliveryRuntime) handlePreparedTrustedFileError(
 	response *preparedResponse,
 	cause error,
 	action string,
-) (string, error) {
+) preparedDeliveryOutcome {
 	if errors.Is(cause, fs.ErrNotExist) {
-		if handled, retryErr := r.retryPreparedArtifactMiss(c, request, response); handled || retryErr != nil {
-			return "", retryErr
+		if outcome := r.retryPreparedArtifactMiss(c, request, response); outcome.handled {
+			return outcome
 		}
 	}
-	return "", oops.Wrapf(cause, "%s prepared trusted asset file", action)
+	return preparedDeliveryOutcome{
+		handled: true,
+		err:     oops.Wrapf(cause, "%s prepared trusted asset file", action),
+	}
 }
 func sendPreparedLocalRange(c fiber.Ctx, file io.ReaderAt, size int64, headerPlan preparedHeaderPlan) (string, error) {
 	byteRange, disposition := resolveSingleByteRange(c, size)
@@ -181,28 +238,6 @@ func closePreparedReader(closer io.Closer) {
 	if err := closer.Close(); err != nil {
 		return
 	}
-}
-
-func (r *assetDeliveryRuntime) retryPreparedArtifactMiss(
-	c fiber.Ctx,
-	request resolver.Request,
-	response *preparedResponse,
-) (bool, error) {
-	if r.prepared == nil || response == nil || response.variant() == nil {
-		return false, nil
-	}
-	if !r.prepared.DeleteVariantArtifact(c.Context(), response.filePath()) {
-		return false, nil
-	}
-	next, ok := r.prepared.Resolve(newPreparedRequest(request, request.Format)).Get()
-	if !ok || next.response == nil || next.response.filePath() == response.filePath() {
-		return false, nil
-	}
-	for _, header := range preparedManagedResponseHeaders {
-		c.Response().Header.Del(header)
-	}
-	_, _, err := r.sendPreparedAsset(c, request, next)
-	return true, err
 }
 
 func (r *assetDeliveryRuntime) applyPreparedResourceHints(

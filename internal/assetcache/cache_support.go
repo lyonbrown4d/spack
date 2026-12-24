@@ -44,11 +44,11 @@ var (
 	)
 	assetCacheFillsSpec = observabilityx.NewCounterSpec(
 		metricAssetCacheFills,
-		observabilityx.WithDescription("Total number of cache fill operations."),
+		observabilityx.WithDescription("Total number of cache fill writes accepted for admission; asynchronous policy admission may later reject them."),
 	)
 	assetCacheFillBytesSpec = observabilityx.NewCounterSpec(
 		metricAssetCacheFillBytes,
-		observabilityx.WithDescription("Total number of bytes inserted into the in-memory asset cache."),
+		observabilityx.WithDescription("Total body bytes submitted by cache fill writes accepted for admission; asynchronous policy admission may later reject them."),
 		observabilityx.WithUnit("By"),
 	)
 	assetCacheWarmupDurationSpec = observabilityx.NewHistogramSpec(

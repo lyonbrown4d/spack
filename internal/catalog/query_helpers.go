@@ -14,7 +14,12 @@ func sortedAssetRecords(records []*assetRecord) *cxlist.List[*assetRecord] {
 
 func sortedVariantRecords(records []*variantRecord) *cxlist.List[*variantRecord] {
 	return cxlist.NewList(records...).Sort(func(left, right *variantRecord) int {
-		return cmp.Compare(variantRecordKey(left), variantRecordKey(right))
+		leftState := left.indexState()
+		rightState := right.indexState()
+		if byAsset := cmp.Compare(leftState.AssetPath, rightState.AssetPath); byAsset != 0 {
+			return byAsset
+		}
+		return cmp.Compare(leftState.ID, rightState.ID)
 	})
 }
 

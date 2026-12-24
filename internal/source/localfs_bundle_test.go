@@ -134,3 +134,27 @@ func assertLocalFSBundleServesFromExtractedRoot(t *testing.T, src *source.LocalF
 		t.Fatal("expected bundled asset to be served from extracted runtime directory")
 	}
 }
+
+func TestLocalFSBundleWalkReturnsEveryIndexedFile(t *testing.T) {
+	fixture := newLocalFSBundleFixture(t)
+	src, err := source.NewLocalFS(&config.Assets{Root: fixture.bundlePath}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cleanupErr := src.Cleanup(); cleanupErr != nil {
+			t.Fatal(cleanupErr)
+		}
+	})
+
+	walked := make(map[string]bool, 2)
+	if walkErr := src.Walk(func(file source.File) error {
+		walked[file.Path] = true
+		return nil
+	}); walkErr != nil {
+		t.Fatal(walkErr)
+	}
+	if len(walked) != 2 || !walked["index.html"] || !walked["assets/app.js"] {
+		t.Fatalf("unexpected bundled paths: %#v", walked)
+	}
+}

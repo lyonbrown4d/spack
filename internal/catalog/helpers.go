@@ -34,21 +34,23 @@ func cloneVariants(variants *cxlist.List[*Variant]) *cxlist.List[*Variant] {
 }
 
 func prepareAsset(asset *Asset) *Asset {
-	cloned := cloneAsset(asset)
-	if cloned == nil {
+	if asset == nil {
 		return nil
 	}
-	cloned.Metadata = EnsureMetadataModTime(cloned.Metadata, cloned.FullPath)
-	return cloned
+
+	cloned := *asset
+	cloned.Metadata = ensureStoredMetadataModTime(asset.Metadata, cloned.FullPath)
+	return &cloned
 }
 
 func prepareVariant(variant *Variant) *Variant {
-	cloned := cloneVariant(variant)
-	if cloned == nil {
+	if variant == nil {
 		return nil
 	}
-	cloned.Metadata = EnsureMetadataModTime(cloned.Metadata, cloned.ArtifactPath)
-	return cloned
+
+	cloned := *variant
+	cloned.Metadata = ensureStoredMetadataModTime(variant.Metadata, cloned.ArtifactPath)
+	return &cloned
 }
 
 func VariantID(assetPath, encoding, format string, width int) string {

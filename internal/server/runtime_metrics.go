@@ -44,11 +44,11 @@ func NewRuntimeMetrics() *RuntimeMetrics {
 		}),
 		PreparedSnapshotBodyEntriesCurrent: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "spack_prepared_snapshot_body_entries_current",
-			Help: "Current number of prepared responses with an in-memory body",
+			Help: "Deprecated: prepared snapshots no longer retain response bodies; always 0",
 		}),
 		PreparedSnapshotBodyBytesCurrent: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "spack_prepared_snapshot_body_bytes_current",
-			Help: "Current bytes held by prepared in-memory response bodies",
+			Help: "Deprecated: prepared snapshots no longer retain response bodies; always 0",
 		}),
 		PreparedSnapshotRebuilds: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spack_prepared_snapshot_rebuilds_total",
@@ -120,7 +120,7 @@ func (m *RuntimeMetrics) DecRequestsInFlight() {
 	m.RequestsInFlight.Dec()
 }
 
-func (m *RuntimeMetrics) RecordPreparedSnapshot(duration time.Duration, routes, responses, bodyEntries int, bodyBytes int64) {
+func (m *RuntimeMetrics) RecordPreparedSnapshot(duration time.Duration, routes, responses int) {
 	if m == nil {
 		return
 	}
@@ -133,19 +133,12 @@ func (m *RuntimeMetrics) RecordPreparedSnapshot(duration time.Duration, routes, 
 	if responses < 0 {
 		responses = 0
 	}
-	if bodyEntries < 0 {
-		bodyEntries = 0
-	}
-	if bodyBytes < 0 {
-		bodyBytes = 0
-	}
 	m.PreparedSnapshotDuration.Set(duration.Seconds())
 	m.PreparedSnapshotRoutesCurrent.Set(float64(routes))
 	m.PreparedSnapshotResponsesCurrent.Set(float64(responses))
-	m.PreparedSnapshotBodyEntriesCurrent.Set(float64(bodyEntries))
-	m.PreparedSnapshotBodyBytesCurrent.Set(float64(bodyBytes))
+	m.PreparedSnapshotBodyEntriesCurrent.Set(0)
+	m.PreparedSnapshotBodyBytesCurrent.Set(0)
 }
-
 func (m *RuntimeMetrics) RecordPreparedSnapshotRebuild(duration time.Duration, result string) {
 	if m == nil {
 		return
