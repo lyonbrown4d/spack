@@ -56,7 +56,7 @@ func (r *assetDeliveryRuntime) sendPreparedCachedAsset(
 	request resolver.Request,
 	response *preparedResponse,
 ) preparedDeliveryOutcome {
-	if response == nil || r.bodyCache == nil || request.RangeRequested || c.Method() == fiber.MethodHead {
+	if response == nil || response.sendFile != nil || r.bodyCache == nil || request.RangeRequested || c.Method() == fiber.MethodHead {
 		return preparedDeliveryOutcome{}
 	}
 	cacheRequest := buildMemoryCacheRequest(&response.result, request)

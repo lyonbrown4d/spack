@@ -53,6 +53,29 @@ func TestPreparedDeliveryUsesSharedAssetCache(t *testing.T) {
 	}
 }
 
+func TestPreparedBundleDeliveryBypassesSharedAssetCache(t *testing.T) {
+	src, file := newPreparedSendFileBundleSource(t, []byte(preparedSendFileBody))
+	cfg := config.DefaultConfigForTest()
+	cfg.HTTP.MemoryCache.Enable = true
+	app, bodyCache, response := newPreparedCacheDeliveryFixtureWithConfig(t, src, file, cfg)
+
+	result := sendPreparedTestRequest(
+		t,
+		app,
+		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/app.js", http.NoBody),
+	)
+	defer closePreparedResponse(t, result)
+
+	if got := readPreparedResponseBody(t, result); got != preparedSendFileBody {
+		t.Fatalf("expected bundle body %q, got %q", preparedSendFileBody, got)
+	}
+	if got := result.Header.Get(preparedDeliveryTestHeader); got != deliveryPreparedFile {
+		t.Fatalf("expected prepared file delivery, got %q", got)
+	}
+	if _, found := bodyCache.GetCachedEntry(response.bodyCacheIdentity()); found {
+		t.Fatal("expected trusted bundle delivery to bypass body cache")
+	}
+}
 func TestPreparedDeliveryStreamsWhenCacheDisabled(t *testing.T) {
 	app, _, _ := newPreparedCacheDeliveryFixture(t, false)
 	response := sendPreparedTestRequest(

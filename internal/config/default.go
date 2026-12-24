@@ -65,7 +65,7 @@ func defaultHTTPConfig() HTTP {
 			Warmup:      true,
 			MaxEntries:  1024,
 			MaxBytes:    defaultMemoryCacheMaxBytes(),
-			MaxFileSize: 64 * 1024,
+			MaxFileSize: 16 * 1024,
 			TTL:         "5m",
 		},
 		RequestLogDetail: false,
