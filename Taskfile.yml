@@ -293,6 +293,11 @@ tasks:
       - '{{.GOYEK}} refine-aot-perf'
 
 
+  perf:aot:refine:fair:
+    desc: Compare verified Refine responses on Linux volumes with k6 and pprof
+    cmds:
+      - node scripts/refine-fair.mjs
+
   perf:aot:refine:matrix:
     desc: 运行真实 Refine dist 对比 direct runtime/AOT 与 nginx/caddy 的并发阶梯压测
     vars:

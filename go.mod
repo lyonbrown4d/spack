@@ -45,6 +45,8 @@ require (
 	github.com/samber/slog-fiber v1.22.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
+	github.com/valyala/fasthttp v1.84.0
+	go.opentelemetry.io/otel/trace v1.48.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.65.0
 	golang.org/x/perf v0.0.0-20261209194708-331cfee220ce
@@ -101,10 +103,8 @@ require (
 	github.com/samber/slog-zerolog/v2 v2.9.2 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	github.com/valyala/fasthttp v1.84.0 // indirect
 	github.com/xyproto/randomstring v1.2.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
-	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect

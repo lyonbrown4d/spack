@@ -10,21 +10,23 @@ import (
 )
 
 var extensionMIMEs = map[string]constant.MimeType{
-	".js":   constant.ApplicationJavascript,
-	".mjs":  constant.ApplicationJavascript,
-	".cjs":  constant.ApplicationJavascript,
-	".css":  constant.CSS,
-	".html": constant.HTML,
-	".htm":  constant.HTML,
-	".json": constant.JSON,
-	".svg":  constant.Svg,
-	".png":  constant.Png,
-	".jpg":  constant.Jpeg,
-	".jpeg": constant.Jpeg,
-	".webp": constant.MimeType("image/webp"),
-	".avif": constant.MimeType("image/avif"),
-	".gif":  constant.MimeType("image/gif"),
-	".wasm": constant.Wasm,
+	".js":          constant.ApplicationJavascript,
+	".mjs":         constant.ApplicationJavascript,
+	".cjs":         constant.ApplicationJavascript,
+	".css":         constant.CSS,
+	".html":        constant.HTML,
+	".htm":         constant.HTML,
+	".json":        constant.JSON,
+	".svg":         constant.Svg,
+	".png":         constant.Png,
+	".jpg":         constant.Jpeg,
+	".jpeg":        constant.Jpeg,
+	".webp":        constant.MimeType("image/webp"),
+	".avif":        constant.MimeType("image/avif"),
+	".gif":         constant.MimeType("image/gif"),
+	".wasm":        constant.Wasm,
+	".webmanifest": constant.ManifestJSON,
+	".woff2":       "font/woff2",
 }
 
 var binaryMagicMIMEs = map[string]constant.MimeType{

@@ -1,0 +1,129 @@
+name: spack-refine-fair
+
+x-target: &target
+  cpus: "${SPACK_BENCH_CPUS:-2}"
+  mem_limit: "${SPACK_BENCH_MEMORY:-512m}"
+  logging:
+    driver: "none"
+
+x-spack: &spack
+  healthcheck:
+    disable: true
+  <<: *target
+  image: ${SPACK_RUNTIME_BENCH_IMAGE:-spack-k6-bench:local}
+
+x-spack-env: &spack-env
+  SPACK_ASSETS_PATH: /
+  SPACK_ASSETS_ENTRY: index.html
+  SPACK_ASSETS_FALLBACK_ON: not_found
+  SPACK_ASSETS_FALLBACK_TARGET: index.html
+  GOMAXPROCS: "${SPACK_BENCH_GOMAXPROCS:-0}"
+  GOMEMLIMIT: "${SPACK_BENCH_GOMEMLIMIT:-off}"
+  SPACK_HTTP_PORT: "80"
+  SPACK_HTTP_LOW_MEMORY: "${SPACK_BENCH_HTTP_LOW_MEMORY:-false}"
+  SPACK_HTTP_MEMORY_CACHE_ENABLE: "${SPACK_MEMORY_CACHE_ENABLE:-true}"
+  SPACK_HTTP_MEMORY_CACHE_WARMUP: "${SPACK_MEMORY_CACHE_WARMUP:-true}"
+  SPACK_HTTP_MEMORY_CACHE_MAX_BYTES: "${SPACK_BENCH_MEMORY_CACHE_MAX_BYTES:-67108864}"
+  SPACK_HTTP_MEMORY_CACHE_MAX_FILE_SIZE: "${SPACK_BENCH_MEMORY_CACHE_MAX_FILE_SIZE:-16384}"
+  SPACK_COMPRESSION_ENABLE: "true"
+  SPACK_COMPRESSION_MODE: "off"
+  SPACK_COMPRESSION_ENCODINGS: gzip
+  SPACK_IMAGE_ENABLE: "false"
+  SPACK_FRONTEND_RESOURCE_HINTS_ENABLE: "false"
+  SPACK_METRICS_ENABLE: "true"
+  SPACK_METRICS_PREFIX: /prometheus
+  SPACK_DEBUG_ENABLE: "${SPACK_BENCH_DEBUG:-true}"
+  SPACK_LOGGER_LEVEL: error
+  SPACK_LOGGER_CONSOLE_ENABLED: "false"
+  SPACK_LOGGER_FILE_ENABLED: "false"
+
+services:
+  direct:
+    <<: *spack
+    profiles: [direct]
+    ports: ["127.0.0.1:18182:80"]
+    volumes:
+      - dist:/app:ro,nocopy
+    environment:
+      <<: *spack-env
+      SPACK_ASSETS_ROOT: /app
+
+  aot:
+    <<: *spack
+    profiles: [aot]
+    ports: ["127.0.0.1:18183:80"]
+    volumes:
+      - bundle:/app:ro,nocopy
+    environment:
+      <<: *spack-env
+      SPACK_ASSETS_ROOT: /app/app.spack
+
+  nginx:
+    <<: *target
+    profiles: [nginx, traefik]
+    image: ${NGINX_BENCH_IMAGE:-nginx@sha256:d565d19ef132a5834f5897f602831ad2e40a36c26c625f2f94f9b3fdf0ed292d}
+    ports: ["127.0.0.1:18184:8080"]
+    volumes:
+      - dist:/usr/share/nginx/html:ro,nocopy
+      - ./nginx.refine-fair.conf:/etc/nginx/nginx.conf:ro
+
+  caddy:
+    <<: *target
+    profiles: [caddy]
+    image: ${CADDY_BENCH_IMAGE:-caddy@sha256:b4e3952384eb9524a887633ce65c752dd7c71314d2c2acf98cd5c715aaa534f0}
+    ports: ["127.0.0.1:18185:80"]
+    volumes:
+      - dist:/usr/share/caddy:ro,nocopy
+      - ./Caddyfile.refine-fair:/etc/caddy/Caddyfile:ro
+
+  traefik:
+    <<: *target
+    profiles: [traefik]
+    image: ${TRAEFIK_BENCH_IMAGE:-traefik@sha256:19884a9d0b922b321c9cff54cbfe43f3169893041b8dd4ea6100677afaddce46}
+    depends_on: [nginx]
+    ports: ["127.0.0.1:18186:80"]
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.filename=/etc/traefik/routes.yml
+      - --providers.file.watch=false
+      - --accesslog=false
+      - --log.level=ERROR
+    configs:
+      - source: routes
+        target: /etc/traefik/routes.yml
+
+  k6:
+    profiles: [k6]
+    image: ${K6_BENCH_IMAGE:-grafana/k6@sha256:632ddbc81a4a9fdc9e597da91ab1d8fcf1916dd988b43b4a4559d2f8d8e73d47}
+    volumes:
+      - ./k6:/scripts:ro
+    environment:
+      PAGE_PATH: "${PAGE_PATH:-/}"
+      BENCH_PATHS: "${BENCH_PATHS:-/,/index.html}"
+      ASSET_PATHS: "${ASSET_PATHS:-/index.html}"
+      VUS: "${VUS:-64}"
+      DURATION: "${DURATION:-30s}"
+      ACCEPT_ENCODING: "${ACCEPT_ENCODING:-gzip}"
+
+configs:
+  routes:
+    content: |
+      http:
+        routers:
+          assets:
+            entryPoints: [web]
+            rule: "PathPrefix(`/`)"
+            service: origin
+        services:
+          origin:
+            loadBalancer:
+              servers:
+                - url: http://nginx:8080
+
+volumes:
+  dist:
+    external: true
+    name: ${REFINE_DIST_VOLUME:-spack-refine-fair-dist}
+  bundle:
+    external: true
+    name: ${REFINE_BUNDLE_VOLUME:-spack-refine-fair-bundle}

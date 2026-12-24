@@ -1,0 +1,17 @@
+{
+    admin off
+    log {
+        output discard
+    }
+}
+
+:80 {
+    root * /usr/share/caddy
+    try_files {path} {path}/ /index.html
+    header *.webmanifest Content-Type application/manifest+json
+    header *.woff2 Content-Type font/woff2
+    header *.bin Content-Type application/octet-stream
+    file_server {
+        precompressed gzip
+    }
+}

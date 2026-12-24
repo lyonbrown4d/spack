@@ -268,7 +268,20 @@ func requestLogMiddleware(app *fiber.App, logger *slog.Logger, cfg *config.Confi
 		WithRequestHeader:  cfg.HTTP.RequestLogDetail,
 		WithResponseHeader: cfg.HTTP.RequestLogDetail,
 	}
-	app.Use(slogfiber.NewWithConfig(logger.WithGroup("server"), fiberslogcfg))
+	// slog-fiber measures length with Response.Body(), draining even large streams.
+	fiberslogcfg.Filters = []slogfiber.Filter{func(c fiber.Ctx) bool {
+		return !c.Response().IsBodyStream()
+	}}
+	group := logger.WithGroup("server")
+	logRequest := slogfiber.NewWithConfig(group, fiberslogcfg)
+	app.Use(func(c fiber.Ctx) error {
+		start := time.Now()
+		err := logRequest(c)
+		if c.Response().IsBodyStream() && group.Enabled(c.Context(), slog.LevelInfo) {
+			logStreamRequest(c, group, start, cfg.HTTP.RequestLogDetail)
+		}
+		return err
+	})
 }
 
 func shouldVaryAccept(sourceMediaType, explicitFormat string) bool {
